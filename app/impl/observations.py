@@ -9,6 +9,7 @@ from fastapi import UploadFile, HTTPException
 from starlette.concurrency import run_in_threadpool
 import psycopg
 from psycopg.rows import class_row, dict_row
+from psycopg.types.json import Jsonb
 
 from app.generated.apis.observations_api_base import BaseObservationsApi
 from app.generated.models.observation import Observation
@@ -56,7 +57,8 @@ def db_create_observation(garden_id: UUID, tree_id: UUID, status: TreeStatus,
         conn.execute("UPDATE trees SET status = %s WHERE id = %s", (status, tree_id))
 
         # 3. Создаем осмотр
-        ai_json = json.dumps(original_ai.model_dump()) if original_ai else None
+        ai_json = Jsonb(original_ai.model_dump()) if original_ai else None
+
         obs = conn.execute("""
             INSERT INTO observations (garden_id, tree_id, status, comment, diagnosis, recommendations, sample_photo, photo_path, original_ai)
             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
