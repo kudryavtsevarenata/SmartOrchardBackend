@@ -2,7 +2,7 @@
 
 from typing import ClassVar, Dict, List, Tuple  # noqa: F401
 
-from typing import Any, Optional
+from fastapi import UploadFile
 from app.generated.models.ai_result import AiResult
 from app.generated.models.error import Error
 
@@ -15,7 +15,8 @@ class BaseDiagnosisApi:
         BaseDiagnosisApi.subclasses = BaseDiagnosisApi.subclasses + (cls,)
     async def analyze_photo(
         self,
-        sample_photo: Optional[Any],
+        photo: UploadFile | None,
+        sample_photo: bool,
     ) -> AiResult:
         """Запланированный метод для подключения модели. Анализ предшествует сохранению осмотра. Таймаут модели 30 секунд."""
         ...

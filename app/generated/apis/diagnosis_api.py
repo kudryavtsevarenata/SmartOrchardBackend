@@ -11,6 +11,7 @@ from fastapi import (  # noqa: F401
     APIRouter,
     Body,
     Cookie,
+    File,
     Depends,
     Form,
     Header,
@@ -19,10 +20,13 @@ from fastapi import (  # noqa: F401
     Query,
     Response,
     Security,
+    UploadFile,
     status,
 )
 
-from typing import Any, Optional
+from typing import Annotated, Optional
+from fastapi.responses import JSONResponse
+from pydantic import WithJsonSchema
 from app.generated.models.ai_result import AiResult
 from app.generated.models.error import Error
 
@@ -45,12 +49,21 @@ for _, name, _ in pkgutil.iter_modules(ns_pkg.__path__, ns_pkg.__name__ + "."):
     },
     tags=["diagnosis"],
     summary="Запустить анализ",
+    response_model=AiResult,
     response_model_by_alias=True,
 )
 async def analyze_photo(
-    sample_photo: Optional[Any] = Form(..., description="", alias="sample_photo"),
-) -> AiResult:
+    photo: Annotated[
+        Optional[UploadFile], File(), WithJsonSchema({"type": "string", "format": "binary"})
+    ] = None,
+    sample_photo: bool = Form(False),
+) -> AiResult | JSONResponse:
     """Запланированный метод для подключения модели. Анализ предшествует сохранению осмотра. Таймаут модели 30 секунд."""
     if not BaseDiagnosisApi.subclasses:
         raise HTTPException(status_code=500, detail="Not implemented")
-    return await BaseDiagnosisApi.subclasses[0]().analyze_photo(sample_photo)
+    if photo is None and not sample_photo:
+        return JSONResponse(
+            status_code=400,
+            content={"error": {"code": "NO_PHOTO", "message": "Добавьте фото или включите деморежим (sample_photo)."}},
+        )
+    return await BaseDiagnosisApi.subclasses[0]().analyze_photo(photo, sample_photo)

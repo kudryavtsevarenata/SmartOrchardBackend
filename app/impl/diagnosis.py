@@ -35,32 +35,29 @@ def process_ai_analysis(file_bytes: bytes, filename: str) -> dict:
 
 # Запустить анализ POST /diagnosis/analyze
 class DiagnosisApi(BaseDiagnosisApi):
-    async def analyze_photo(self, sample_photo: any) -> AiResult:
-        if not sample_photo:
-            raise HTTPException(status_code=400, detail="NO_PHOTO")
-        
-        # Временный костыль
-        if isinstance(sample_photo, str):
+    async def analyze_photo(self, photo: UploadFile | None, sample_photo: bool) -> AiResult:
+        if sample_photo:
             return AiResult(
-                diagnosis="Тестовый диагноз (строка)",
+                diagnosis="Тестовый диагноз",
                 recommendations="Тестовые рекомендации"
             )
-        # -----------------------------------
+        if photo is None:
+            raise HTTPException(status_code=400, detail="NO_PHOTO")
 
         # 1. Читаем файл
-        content = await sample_photo.read()
+        content = await photo.read()
         
         # 2. Проверяем размер
         if len(content) > MAX_FILE_SIZE:
             raise HTTPException(status_code=400, detail="FILE_TOO_LARGE")
             
         # 3. Проверяем формат
-        if not sample_photo.filename.lower().endswith(('.jpg', '.jpeg', '.png')):
+        if not photo.filename.lower().endswith(('.jpg', '.jpeg', '.png')):
             raise HTTPException(status_code=400, detail="INVALID_FORMAT")
 
         # 4. Отправляем нейронке в отдельном потоке
         try:
-            result_data = await run_in_threadpool(process_ai_analysis, content, sample_photo.filename)
+            result_data = await run_in_threadpool(process_ai_analysis, content, photo.filename)
             return AiResult(
             diagnosis=result_data.get("diagnosis", "Неизвестно"),
             recommendations=result_data.get("recommendations", "Требуется консультация агронома")
