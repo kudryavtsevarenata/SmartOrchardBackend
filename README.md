@@ -14,3 +14,5 @@ docker compose --profile migrate up -d --build
 ```
 docker compose run --rm migrate
 ```
+
+Swagger UI после запуска доступен по http://localhost:8080/docs
