@@ -109,3 +109,29 @@ async def get_observation(
     if not BaseObservationsApi.subclasses:
         raise HTTPException(status_code=500, detail="Not implemented")
     return await BaseObservationsApi.subclasses[0]().get_observation(garden_id, tree_id, observation_id)
+
+
+@router.get(
+    "/gardens/{garden_id}/trees/{tree_id}/observations/{observation_id}/photo",
+    response_class=Response,
+    responses={
+        200: {
+            "description": "Фото",
+            "content": {
+                "image/jpeg": {"schema": {"type": "string", "format": "binary"}},
+                "image/png": {"schema": {"type": "string", "format": "binary"}},
+            },
+        },
+        404: {"model": Error, "description": "Осмотр или файл фотографии не найден."},
+        500: {"model": Error, "description": "Внутренняя ошибка сервера."},
+    },
+    tags=["observations"],
+    summary="Получить фото осмотра",
+    operation_id="getObservationPhoto",
+)
+async def get_observation_photo(garden_id: UUID, tree_id: UUID, observation_id: UUID) -> Response:
+    if not BaseObservationsApi.subclasses:
+        raise HTTPException(status_code=500, detail="Not implemented")
+    return await BaseObservationsApi.subclasses[0]().get_observation_photo(
+        garden_id, tree_id, observation_id
+    )

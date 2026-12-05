@@ -32,6 +32,8 @@ services:
     build: .
     environment:
       DATABASE_URL: postgresql://smartorchard:${DB_PASSWORD}@db:5432/smartorchard
+    volumes:
+      - observation_photos:/srv/uploads
     ports:
       - "8080:8080"
     depends_on:
@@ -40,3 +42,4 @@ services:
 
 volumes:
   postgres_data:
+  observation_photos:

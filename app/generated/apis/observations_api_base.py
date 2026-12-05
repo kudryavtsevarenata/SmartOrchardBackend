@@ -10,7 +10,7 @@ from app.generated.models.ai_result import AiResult
 from app.generated.models.error import Error
 from app.generated.models.observation import Observation
 from app.generated.models.tree_status import TreeStatus
-from fastapi import File, UploadFile
+from fastapi import File, Response, UploadFile
 
 
 class BaseObservationsApi:
@@ -50,4 +50,9 @@ class BaseObservationsApi:
         tree_id: UUID,
         observation_id: UUID,
     ) -> Observation:
+        ...
+
+    async def get_observation_photo(
+        self, garden_id: UUID, tree_id: UUID, observation_id: UUID
+    ) -> Response:
         ...

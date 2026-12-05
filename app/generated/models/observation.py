@@ -44,7 +44,7 @@ class Observation(BaseModel):
     diagnosis: StrictStr
     recommendations: StrictStr
     sample_photo: StrictBool
-    photo_path: Optional[StrictStr] = Field(description="Относительный путь к фотографии в объектном хранилище.")
+    photo_path: Optional[StrictStr] = Field(description="Ключ файла на сервере")
     original_ai: Optional[AiResult]
     __properties: ClassVar[List[str]] = ["id", "garden_id", "tree_id", "created_at", "status", "comment", "diagnosis", "recommendations", "sample_photo", "photo_path", "original_ai"]
 
