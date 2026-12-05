@@ -47,23 +47,22 @@ def db_get_observation(garden_id: UUID, tree_id: UUID, observation_id: UUID) -> 
 def db_create_observation(garden_id: UUID, tree_id: UUID, status: TreeStatus, 
                           comment: str, diagnosis: str, recommendations: str, 
                           sample_photo: bool, photo_path: Optional[str], original_ai: Optional[AiResult]) -> Observation:
-    with psycopg.connect(os.environ["DATABASE_URL"], row_factory=class_row(Observation)) as conn:
-        # 1. Проверяем, существует ли дерево (иначе 404)
+    with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
+        
         tree_exists = conn.execute("SELECT 1 FROM trees WHERE id = %s AND garden_id = %s", (tree_id, garden_id)).fetchone()
         if not tree_exists:
             raise HTTPException(status_code=404, detail="NOT_FOUND")
 
-        # 2. Обновляем статус дерева
-        conn.execute("UPDATE trees SET status = %s WHERE id = %s", (status, tree_id))
+        conn.execute("UPDATE trees SET status = %s WHERE id = %s", (status.value, tree_id))
 
-        # 3. Создаем осмотр
         ai_json = Jsonb(original_ai.model_dump()) if original_ai else None
-
-        obs = conn.execute("""
-            INSERT INTO observations (garden_id, tree_id, status, comment, diagnosis, recommendations, sample_photo, photo_path, original_ai)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-            RETURNING *
-        """, (garden_id, tree_id, status, comment, diagnosis, recommendations, sample_photo, photo_path, ai_json)).fetchone()
+        
+        with conn.cursor(row_factory=class_row(Observation)) as cur:
+            obs = cur.execute("""
+                INSERT INTO observations (garden_id, tree_id, status, comment, diagnosis, recommendations, sample_photo, photo_path, original_ai)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING *
+            """, (garden_id, tree_id, status.value, comment, diagnosis, recommendations, sample_photo, photo_path, ai_json)).fetchone()
         
         conn.commit()
         return obs
