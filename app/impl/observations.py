@@ -86,10 +86,14 @@ def db_create_observation(garden_id: UUID, tree_id: UUID, status: TreeStatus,
                           comment: str, diagnosis: str, recommendations: str, 
                           sample_photo: bool, photo_path: Optional[str], original_ai: Optional[AiResult]) -> Observation:
     with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
-        
-        tree_exists = conn.execute("SELECT 1 FROM trees WHERE id = %s AND garden_id = %s", (tree_id, garden_id)).fetchone()
-        if not tree_exists:
+
+        tree_row = conn.execute("SELECT status FROM trees WHERE id = %s AND garden_id = %s", (tree_id, garden_id)).fetchone()
+        if not tree_row:
             raise HTTPException(status_code=404, detail="NOT_FOUND")
+
+        status_changed = tree_row[0] != status.value
+        if not any([comment.strip(), photo_path, diagnosis.strip(), sample_photo, status_changed]):
+            raise HTTPException(status_code=422, detail="Для осмотра нужны комментарий, фото, диагноз или изменение статуса дерева.")
 
         conn.execute("UPDATE trees SET status = %s WHERE id = %s", (status.value, tree_id))
 
@@ -129,11 +133,6 @@ class ObservationsApi(BaseObservationsApi):
         recommendations: Optional[str], sample_photo: Optional[bool], 
         photo: Optional[UploadFile], original_ai: Optional[AiResult]
     ) -> Observation:
-        
-        # Валидация по ТЗ: "Для ручного осмотра нужны комментарий, фото или изменение статуса."
-        # Будет выдавать ошибку, если ничего из этого нет
-        if not any([comment, photo, diagnosis]):
-            raise HTTPException(status_code=422, detail="VALIDATION_ERROR: Empty observation")
 
         path = await run_in_threadpool(save_photo, photo) if photo is not None else None
         photo_path = f"observations/{path.name}" if path else None
