@@ -52,7 +52,7 @@ class DiagnosisApi(BaseDiagnosisApi):
             raise HTTPException(status_code=400, detail="FILE_TOO_LARGE")
             
         # 3. Проверяем формат
-        if not photo.filename.lower().endswith(('.jpg', '.jpeg', '.png')):
+        if not photo.filename or not photo.filename.lower().endswith(('.jpg', '.jpeg', '.png')):
             raise HTTPException(status_code=400, detail="INVALID_FORMAT")
 
         # 4. Отправляем нейронке в отдельном потоке
@@ -62,5 +62,7 @@ class DiagnosisApi(BaseDiagnosisApi):
             diagnosis=result_data.get("diagnosis", "Неизвестно"),
             recommendations=result_data.get("recommendations", "Требуется консультация агронома")
         )
-        except Exception as e:
+        except HTTPException:
+            raise
+        except Exception:
             raise HTTPException(status_code=422, detail="ANALYSIS_FAILED")
