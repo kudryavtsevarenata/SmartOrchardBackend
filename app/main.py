@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 
+from app.errors import register_exception_handlers
 from app.generated.apis.crops_api import router as CropsApiRouter
 from app.generated.apis.diagnosis_api import router as DiagnosisApiRouter
 from app.generated.apis.expenses_api import router as ExpensesApiRouter
@@ -15,6 +16,7 @@ app = FastAPI(
     title="SmartOrchard Backend API",
     version="1.0.0",
 )
+register_exception_handlers(app)
 
 app.include_router(CropsApiRouter, prefix="/v1")
 app.include_router(DiagnosisApiRouter, prefix="/v1")
