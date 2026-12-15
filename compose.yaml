@@ -28,16 +28,24 @@ services:
       db:
         condition: service_started
 
+  ai-service:
+    build: ./ai_service
+    ports:
+      - "5000:5000"
+
   api:
     build: .
     environment:
       DATABASE_URL: postgresql://smartorchard:${DB_PASSWORD}@db:5432/smartorchard
+      AI_SERVICE_URL: http://ai-service:5000/predict
     volumes:
       - observation_photos:/srv/uploads
     ports:
       - "8080:8080"
     depends_on:
       db:
+        condition: service_started
+      ai-service:
         condition: service_started
 
 volumes:
