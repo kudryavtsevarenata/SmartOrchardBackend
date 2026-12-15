@@ -7,19 +7,11 @@ import psycopg
 from psycopg.rows import dict_row
 from starlette.concurrency import run_in_threadpool
 
+from app.errors import error_response
 from app.generated.apis.expenses_api_base import BaseExpensesApi
-from app.generated.models.error import Error
-from app.generated.models.error_error import ErrorError
 from app.generated.models.expense import Expense
 from app.generated.models.expense_input import ExpenseInput
 from fastapi.responses import JSONResponse
-
-
-def _error_response(status_code: int, code: str, message: str) -> JSONResponse:
-    return JSONResponse(
-        status_code=status_code,
-        content=Error(error=ErrorError(code=code, message=message)).model_dump(),
-    )
 
 
 def _parse_decimal(value: str) -> Decimal:
@@ -61,7 +53,7 @@ def _list_expenses(
             "SELECT 1 FROM gardens WHERE id = %s", (garden_id,)
         ).fetchone()
         if garden is None:
-            return _error_response(404, "NOT_FOUND", "Сад не найден.")
+            return error_response(404, "NOT_FOUND", "Сад не найден.")
 
         query = """
             SELECT id, garden_id, title, category, quantity, unit, price,
@@ -92,18 +84,18 @@ def _create_expense(
 ) -> Expense | JSONResponse:
     title = expense_input.title.strip()
     if not title:
-        return _error_response(422, "VALIDATION_ERROR", "title не может быть пустым.")
+        return error_response(422, "VALIDATION_ERROR", "title не может быть пустым.")
 
     unit = expense_input.unit.strip()
     if not unit:
-        return _error_response(422, "VALIDATION_ERROR", "unit не может быть пустым.")
+        return error_response(422, "VALIDATION_ERROR", "unit не может быть пустым.")
 
     try:
         quantity = _parse_decimal(expense_input.quantity)
         if quantity <= 0:
             raise InvalidOperation
     except InvalidOperation:
-        return _error_response(
+        return error_response(
             422, "VALIDATION_ERROR", "quantity должно быть положительным числом."
         )
 
@@ -112,7 +104,7 @@ def _create_expense(
         if price < 0:
             raise InvalidOperation
     except InvalidOperation:
-        return _error_response(
+        return error_response(
             422, "VALIDATION_ERROR", "price должно быть неотрицательным числом."
         )
 
@@ -126,7 +118,7 @@ def _create_expense(
             "SELECT 1 FROM gardens WHERE id = %s", (garden_id,)
         ).fetchone()
         if garden is None:
-            return _error_response(404, "NOT_FOUND", "Сад не найден.")
+            return error_response(404, "NOT_FOUND", "Сад не найден.")
 
         row = conn.execute(
             """

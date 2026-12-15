@@ -5,19 +5,11 @@ import psycopg
 from psycopg.rows import dict_row
 from starlette.concurrency import run_in_threadpool
 
+from app.errors import error_response
 from app.generated.apis.notes_api_base import BaseNotesApi
-from app.generated.models.error import Error
-from app.generated.models.error_error import ErrorError
 from app.generated.models.note_input import NoteInput
 from app.generated.models.tree_note import TreeNote
 from fastapi.responses import JSONResponse
-
-
-def _error_response(status_code: int, code: str, message: str) -> JSONResponse:
-    return JSONResponse(
-        status_code=status_code,
-        content=Error(error=ErrorError(code=code, message=message)).model_dump(),
-    )
 
 
 def _row_to_note(row: dict) -> TreeNote:
@@ -40,7 +32,7 @@ def _check_tree_in_garden(conn, garden_id: UUID, tree_id: UUID) -> bool:
 def _list_notes(garden_id: UUID, tree_id: UUID) -> list[TreeNote] | JSONResponse:
     with psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row) as conn:
         if not _check_tree_in_garden(conn, garden_id, tree_id):
-            return _error_response(404, "NOT_FOUND", "Дерево не найдено в этом саду.")
+            return error_response(404, "NOT_FOUND", "Дерево не найдено в этом саду.")
 
         rows = conn.execute(
             """
@@ -59,11 +51,11 @@ def _create_note(
 ) -> TreeNote | JSONResponse:
     text = note_input.text.strip()
     if not text:
-        return _error_response(422, "VALIDATION_ERROR", "text не может быть пустым.")
+        return error_response(422, "VALIDATION_ERROR", "text не может быть пустым.")
 
     with psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row) as conn:
         if not _check_tree_in_garden(conn, garden_id, tree_id):
-            return _error_response(404, "NOT_FOUND", "Дерево не найдено в этом саду.")
+            return error_response(404, "NOT_FOUND", "Дерево не найдено в этом саду.")
 
         row = conn.execute(
             """

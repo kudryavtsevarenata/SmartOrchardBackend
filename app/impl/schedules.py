@@ -8,18 +8,10 @@ import psycopg
 from psycopg.rows import dict_row
 from starlette.concurrency import run_in_threadpool
 
+from app.errors import error_response
 from app.generated.apis.schedules_api_base import BaseSchedulesApi
-from app.generated.models.error import Error
-from app.generated.models.error_error import ErrorError
 from app.generated.models.schedule import Schedule
 from app.generated.models.schedule_input import ScheduleInput
-
-
-def _error_response(status_code: int, code: str, message: str) -> JSONResponse:
-    return JSONResponse(
-        status_code=status_code,
-        content=Error(error=ErrorError(code=code, message=message)).model_dump(),
-    )
 
 
 def _parse_iso_datetime(dt_str: str) -> Optional[datetime]:
@@ -46,7 +38,7 @@ def _list_schedules(
     with psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row) as conn:
         garden = conn.execute("SELECT 1 FROM gardens WHERE id = %s", (garden_id,)).fetchone()
         if garden is None:
-            return _error_response(404, "NOT_FOUND", "Сад не найден.")
+            return error_response(404, "NOT_FOUND", "Сад не найден.")
 
         if zone_id is not None:
             zone = conn.execute(
@@ -54,7 +46,7 @@ def _list_schedules(
                 (zone_id, garden_id),
             ).fetchone()
             if zone is None:
-                return _error_response(404, "NOT_FOUND", "Зона полива не найдена в указанном саду.")
+                return error_response(404, "NOT_FOUND", "Зона полива не найдена в указанном саду.")
 
         query = """
             SELECT id, garden_id, zone_id, start_time, end_time
@@ -96,26 +88,26 @@ def _create_schedule(
     end_dt = _parse_iso_datetime(schedule_input.end)
 
     if start_dt is None or end_dt is None:
-        return _error_response(
+        return error_response(
             422, "VALIDATION_ERROR", "Некорректный формат даты/времени ISO 8601."
         )
 
     if end_dt <= start_dt:
-        return _error_response(
+        return error_response(
             422, "VALIDATION_ERROR", "Конец интервала должен быть строго позже начала."
         )
 
     with psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row) as conn:
         garden = conn.execute("SELECT 1 FROM gardens WHERE id = %s", (garden_id,)).fetchone()
         if garden is None:
-            return _error_response(404, "NOT_FOUND", "Сад не найден.")
+            return error_response(404, "NOT_FOUND", "Сад не найден.")
 
         zone = conn.execute(
             "SELECT 1 FROM zones WHERE id = %s AND garden_id = %s",
             (schedule_input.zone_id, garden_id),
         ).fetchone()
         if zone is None:
-            return _error_response(
+            return error_response(
                 404, "NOT_FOUND", "Зона полива не найдена в указанном саду."
             )
 
@@ -127,7 +119,7 @@ def _create_schedule(
             (schedule_input.zone_id, end_dt, start_dt),
         ).fetchone()
         if overlap is not None:
-            return _error_response(
+            return error_response(
                 409, "CONFLICT", "Пересечение интервалов одной зоны."
             )
 
@@ -153,7 +145,7 @@ def _delete_schedule(garden_id: UUID, schedule_id: UUID) -> None | JSONResponse:
     with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
         garden = conn.execute("SELECT 1 FROM gardens WHERE id = %s", (garden_id,)).fetchone()
         if garden is None:
-            return _error_response(404, "NOT_FOUND", "Сад не найден.")
+            return error_response(404, "NOT_FOUND", "Сад не найден.")
 
         deleted = conn.execute(
             "DELETE FROM schedules WHERE id = %s AND garden_id = %s",
@@ -161,7 +153,7 @@ def _delete_schedule(garden_id: UUID, schedule_id: UUID) -> None | JSONResponse:
         ).rowcount
 
         if deleted == 0:
-            return _error_response(404, "NOT_FOUND", "Расписание не найдено.")
+            return error_response(404, "NOT_FOUND", "Расписание не найдено.")
 
         return None
 

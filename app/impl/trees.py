@@ -7,21 +7,13 @@ import psycopg
 from psycopg.rows import class_row, dict_row
 from starlette.concurrency import run_in_threadpool
 
+from app.errors import error_response
 from app.generated.apis.trees_api_base import BaseTreesApi
-from app.generated.models.error import Error
-from app.generated.models.error_error import ErrorError
 from app.generated.models.tree import Tree
 from app.generated.models.tree_lookup import TreeLookup
 from app.generated.models.tree_status import TreeStatus
 
 _QR_PREFIX = "smartorchard://tree/"
-
-
-def _error_response(status_code: int, code: str, message: str) -> JSONResponse:
-    return JSONResponse(
-        status_code=status_code,
-        content=Error(error=ErrorError(code=code, message=message)).model_dump(),
-    )
 
 
 def _list_trees(
@@ -35,7 +27,7 @@ def _list_trees(
             (garden_id,),
         ).fetchone()
         if garden_exists is None:
-            return _error_response(404, "NOT_FOUND", "Сад не найден.")
+            return error_response(404, "NOT_FOUND", "Сад не найден.")
 
         conditions = ["garden_id = %s"]
         params: list = [garden_id]
@@ -67,7 +59,7 @@ def _get_tree(garden_id: UUID, tree_id: UUID) -> Tree | JSONResponse:
             (garden_id, tree_id),
         ).fetchone()
     if tree is None:
-        return _error_response(404, "NOT_FOUND", "Дерево не найдено.")
+        return error_response(404, "NOT_FOUND", "Дерево не найдено.")
     return tree
 
 
@@ -82,22 +74,22 @@ def _lookup_tree(garden_id: UUID, row: int, place: int) -> Tree | JSONResponse:
             (garden_id, row, place),
         ).fetchone()
     if tree is None:
-        return _error_response(404, "NOT_FOUND", "По указанным ряду и месту дерева нет.")
+        return error_response(404, "NOT_FOUND", "По указанным ряду и месту дерева нет.")
     return tree
 
 
 def _lookup_qr(code: str) -> TreeLookup | JSONResponse:
     if not code.startswith(_QR_PREFIX):
-        return _error_response(400, "INVALID_QR", "Некорректная метка SmartOrchard.")
+        return error_response(400, "INVALID_QR", "Некорректная метка SmartOrchard.")
 
     raw_id = code[len(_QR_PREFIX) :]
     try:
         tree_id = UUID(raw_id)
     except ValueError:
-        return _error_response(400, "INVALID_QR", "Некорректная метка SmartOrchard.")
+        return error_response(400, "INVALID_QR", "Некорректная метка SmartOrchard.")
 
     if str(tree_id) != raw_id.lower():
-        return _error_response(400, "INVALID_QR", "Некорректная метка SmartOrchard.")
+        return error_response(400, "INVALID_QR", "Некорректная метка SmartOrchard.")
 
     with psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row) as conn:
         row = conn.execute(
@@ -110,7 +102,7 @@ def _lookup_qr(code: str) -> TreeLookup | JSONResponse:
         ).fetchone()
 
     if row is None:
-        return _error_response(404, "NOT_FOUND", "Дерево не найдено.")
+        return error_response(404, "NOT_FOUND", "Дерево не найдено.")
 
     return TreeLookup(
         garden_id=row["garden_id"],

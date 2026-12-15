@@ -5,20 +5,12 @@ import psycopg
 from psycopg.rows import dict_row
 from starlette.concurrency import run_in_threadpool
 
+from app.errors import error_response
 from app.generated.apis.settings_api_base import BaseSettingsApi
-from app.generated.models.error import Error
-from app.generated.models.error_error import ErrorError
 from app.generated.models.printer import Printer
 from app.generated.models.printer_input import PrinterInput
 from app.generated.models.settings import Settings
 from app.generated.models.settings_input import SettingsInput
-
-
-def _error_response(status_code: int, code: str, message: str) -> JSONResponse:
-    return JSONResponse(
-        status_code=status_code,
-        content=Error(error=ErrorError(code=code, message=message)).model_dump(),
-    )
 
 
 def _get_settings() -> Settings | JSONResponse:
@@ -76,7 +68,7 @@ def _update_settings(settings_input: SettingsInput) -> Settings | JSONResponse:
             (settings_input.current_garden_id,),
         ).fetchone()
         if garden is None:
-            return _error_response(
+            return error_response(
                 422, "VALIDATION_ERROR", "Указанный сад не существует."
             )
 
@@ -99,7 +91,7 @@ def _update_settings(settings_input: SettingsInput) -> Settings | JSONResponse:
 def _set_printer(printer_input: PrinterInput) -> Printer | JSONResponse:
     device = printer_input.device.strip()
     if not device:
-        return _error_response(422, "VALIDATION_ERROR", "Укажите имя принтера.")
+        return error_response(422, "VALIDATION_ERROR", "Укажите имя принтера.")
 
     with psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row) as conn:
         row = conn.execute(

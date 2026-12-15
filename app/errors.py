@@ -19,7 +19,7 @@ class ApiError(Exception):
         super().__init__(message)
 
 
-def _error_response(status_code: int, code: str, message: str) -> JSONResponse:
+def error_response(status_code: int, code: str, message: str) -> JSONResponse:
     body = Error(error=ErrorError(code=code, message=message)).model_dump()
     return JSONResponse(status_code=status_code, content=body)
 
@@ -27,7 +27,7 @@ def _error_response(status_code: int, code: str, message: str) -> JSONResponse:
 def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(ApiError)
     async def handle_api_error(_request: Request, exc: ApiError) -> JSONResponse:
-        return _error_response(exc.status_code, exc.code, exc.message)
+        return error_response(exc.status_code, exc.code, exc.message)
 
     @app.exception_handler(RequestValidationError)
     async def handle_validation_error(
@@ -40,7 +40,7 @@ def register_exception_handlers(app: FastAPI) -> None:
             message = f"{loc}: {msg}" if loc else msg
         else:
             message = "Ошибка валидации входных данных."
-        return _error_response(422, "VALIDATION_ERROR", message)
+        return error_response(422, "VALIDATION_ERROR", message)
 
     @app.exception_handler(StarletteHTTPException)
     async def handle_http_exception(
@@ -59,11 +59,11 @@ def register_exception_handlers(app: FastAPI) -> None:
         }
         code = code_by_status.get(exc.status_code, "INTERNAL_ERROR")
         message = str(exc.detail) if exc.detail else "Ошибка запроса."
-        return _error_response(exc.status_code, code, message)
+        return error_response(exc.status_code, code, message)
 
     @app.exception_handler(Exception)
     async def handle_unexpected_error(
         _request: Request, exc: Exception
     ) -> JSONResponse:
         logger.exception("Unhandled exception: %s", exc)
-        return _error_response(500, "INTERNAL_ERROR", "Внутренняя ошибка сервера.")
+        return error_response(500, "INTERNAL_ERROR", "Внутренняя ошибка сервера.")

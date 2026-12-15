@@ -7,25 +7,17 @@ import psycopg
 from psycopg.rows import dict_row
 from starlette.concurrency import run_in_threadpool
 
+from app.errors import error_response
 from app.generated.apis.zones_api_base import BaseZonesApi
-from app.generated.models.error import Error
-from app.generated.models.error_error import ErrorError
 from app.generated.models.zone import Zone
 from app.generated.models.zone_input import ZoneInput
-
-
-def _error_response(status_code: int, code: str, message: str) -> JSONResponse:
-    return JSONResponse(
-        status_code=status_code,
-        content=Error(error=ErrorError(code=code, message=message)).model_dump(),
-    )
 
 
 def _list_zones(garden_id: UUID) -> list[Zone] | JSONResponse:
     with psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row) as conn:
         garden = conn.execute("SELECT 1 FROM gardens WHERE id = %s", (garden_id,)).fetchone()
         if garden is None:
-            return _error_response(404, "NOT_FOUND", "Сад не найден.")
+            return error_response(404, "NOT_FOUND", "Сад не найден.")
 
         zone_rows = conn.execute(
             """
@@ -71,7 +63,7 @@ def _get_zone(garden_id: UUID, zone_id: UUID) -> Zone | JSONResponse:
     with psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row) as conn:
         garden = conn.execute("SELECT 1 FROM gardens WHERE id = %s", (garden_id,)).fetchone()
         if garden is None:
-            return _error_response(404, "NOT_FOUND", "Сад не найден.")
+            return error_response(404, "NOT_FOUND", "Сад не найден.")
 
         zone_row = conn.execute(
             """
@@ -83,7 +75,7 @@ def _get_zone(garden_id: UUID, zone_id: UUID) -> Zone | JSONResponse:
         ).fetchone()
 
         if zone_row is None:
-            return _error_response(404, "NOT_FOUND", "Зона не найдена.")
+            return error_response(404, "NOT_FOUND", "Зона не найдена.")
 
         tree_rows = conn.execute(
             """
@@ -108,35 +100,35 @@ def _get_zone(garden_id: UUID, zone_id: UUID) -> Zone | JSONResponse:
 def _create_zone(garden_id: UUID, zone_input: ZoneInput) -> Zone | JSONResponse:
     name = zone_input.name.strip()
     if not name:
-        return _error_response(422, "VALIDATION_ERROR", "Укажите название зоны.")
+        return error_response(422, "VALIDATION_ERROR", "Укажите название зоны.")
 
     if zone_input.color not in (0, 1, 2):
-        return _error_response(422, "VALIDATION_ERROR", "Цвет зоны должен быть 0, 1 или 2.")
+        return error_response(422, "VALIDATION_ERROR", "Цвет зоны должен быть 0, 1 или 2.")
 
     raw_tree_ids = zone_input.tree_ids
     if not raw_tree_ids:
-        return _error_response(422, "VALIDATION_ERROR", "Зона должна содержать хотя бы одно дерево.")
+        return error_response(422, "VALIDATION_ERROR", "Зона должна содержать хотя бы одно дерево.")
 
     tree_ids = list(dict.fromkeys(raw_tree_ids))
 
     with psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row) as conn:
         garden = conn.execute("SELECT 1 FROM gardens WHERE id = %s", (garden_id,)).fetchone()
         if garden is None:
-            return _error_response(404, "NOT_FOUND", "Сад не найден.")
+            return error_response(404, "NOT_FOUND", "Сад не найден.")
 
         duplicate_name = conn.execute(
             "SELECT 1 FROM zones WHERE garden_id = %s AND name = %s",
             (garden_id, name),
         ).fetchone()
         if duplicate_name is not None:
-            return _error_response(409, "DUPLICATE", "Имя зоны уже занято.")
+            return error_response(409, "DUPLICATE", "Имя зоны уже занято.")
 
         existing_trees = conn.execute(
             "SELECT id FROM trees WHERE garden_id = %s AND id = ANY(%s)",
             (garden_id, tree_ids),
         ).fetchall()
         if len(existing_trees) != len(tree_ids):
-            return _error_response(
+            return error_response(
                 404, "NOT_FOUND", "Одно или несколько деревьев не найдены в указанном саду."
             )
 
@@ -145,7 +137,7 @@ def _create_zone(garden_id: UUID, zone_input: ZoneInput) -> Zone | JSONResponse:
             (tree_ids,),
         ).fetchone()
         if conflict is not None:
-            return _error_response(
+            return error_response(
                 409, "CONFLICT", "Одно или несколько деревьев уже входят в другую зону."
             )
 
@@ -177,42 +169,42 @@ def _create_zone(garden_id: UUID, zone_input: ZoneInput) -> Zone | JSONResponse:
 def _update_zone(garden_id: UUID, zone_id: UUID, zone_input: ZoneInput) -> Zone | JSONResponse:
     name = zone_input.name.strip()
     if not name:
-        return _error_response(422, "VALIDATION_ERROR", "Укажите название зоны.")
+        return error_response(422, "VALIDATION_ERROR", "Укажите название зоны.")
 
     if zone_input.color not in (0, 1, 2):
-        return _error_response(422, "VALIDATION_ERROR", "Цвет зоны должен быть 0, 1 или 2.")
+        return error_response(422, "VALIDATION_ERROR", "Цвет зоны должен быть 0, 1 или 2.")
 
     raw_tree_ids = zone_input.tree_ids
     if not raw_tree_ids:
-        return _error_response(422, "VALIDATION_ERROR", "Зона должна содержать хотя бы одно дерево.")
+        return error_response(422, "VALIDATION_ERROR", "Зона должна содержать хотя бы одно дерево.")
 
     tree_ids = list(dict.fromkeys(raw_tree_ids))
 
     with psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row) as conn:
         garden = conn.execute("SELECT 1 FROM gardens WHERE id = %s", (garden_id,)).fetchone()
         if garden is None:
-            return _error_response(404, "NOT_FOUND", "Сад не найден.")
+            return error_response(404, "NOT_FOUND", "Сад не найден.")
 
         zone = conn.execute(
             "SELECT id FROM zones WHERE id = %s AND garden_id = %s",
             (zone_id, garden_id),
         ).fetchone()
         if zone is None:
-            return _error_response(404, "NOT_FOUND", "Зона не найдена.")
+            return error_response(404, "NOT_FOUND", "Зона не найдена.")
 
         duplicate = conn.execute(
             "SELECT 1 FROM zones WHERE garden_id = %s AND name = %s AND id != %s",
             (garden_id, name, zone_id),
         ).fetchone()
         if duplicate is not None:
-            return _error_response(409, "DUPLICATE", "Имя зоны уже занято.")
+            return error_response(409, "DUPLICATE", "Имя зоны уже занято.")
 
         existing_trees = conn.execute(
             "SELECT id FROM trees WHERE garden_id = %s AND id = ANY(%s)",
             (garden_id, tree_ids),
         ).fetchall()
         if len(existing_trees) != len(tree_ids):
-            return _error_response(
+            return error_response(
                 404, "NOT_FOUND", "Одно или несколько деревьев не найдены в указанном саду."
             )
 
@@ -221,7 +213,7 @@ def _update_zone(garden_id: UUID, zone_id: UUID, zone_input: ZoneInput) -> Zone 
             (tree_ids, zone_id),
         ).fetchone()
         if conflict is not None:
-            return _error_response(
+            return error_response(
                 409, "CONFLICT", "Одно или несколько деревьев уже входят в другую зону."
             )
 
@@ -255,7 +247,7 @@ def _delete_zone(garden_id: UUID, zone_id: UUID) -> None | JSONResponse:
     with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
         garden = conn.execute("SELECT 1 FROM gardens WHERE id = %s", (garden_id,)).fetchone()
         if garden is None:
-            return _error_response(404, "NOT_FOUND", "Сад не найден.")
+            return error_response(404, "NOT_FOUND", "Сад не найден.")
 
         deleted = conn.execute(
             "DELETE FROM zones WHERE id = %s AND garden_id = %s",
@@ -263,7 +255,7 @@ def _delete_zone(garden_id: UUID, zone_id: UUID) -> None | JSONResponse:
         ).rowcount
 
         if deleted == 0:
-            return _error_response(404, "NOT_FOUND", "Зона не найдена.")
+            return error_response(404, "NOT_FOUND", "Зона не найдена.")
 
         return None
 
