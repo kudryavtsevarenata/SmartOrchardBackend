@@ -5,6 +5,7 @@ from typing import ClassVar, Dict, List, Tuple  # noqa: F401
 from pydantic import Field, StrictBool, StrictBytes, StrictStr
 from typing import List, Optional, Tuple, Union
 from typing_extensions import Annotated
+from datetime import datetime
 from uuid import UUID
 from app.generated.models.ai_result import AiResult
 from app.generated.models.error import Error
@@ -39,6 +40,9 @@ class BaseObservationsApi:
         sample_photo: Optional[StrictBool],
         photo: Optional[UploadFile],
         original_ai: Optional[AiResult],
+        observation_id: Optional[UUID] = None,
+        created_at: Optional[datetime] = None,
+        previous_status: Optional[TreeStatus] = None,
     ) -> Observation:
         """Обновляет состояние дерева. Для ручного осмотра нужны комментарий, фото или изменение статуса. При использовании ИИ заполните диагноз и рекомендации. Исходный ответ модели можно сохранить в original_ai."""
         ...
