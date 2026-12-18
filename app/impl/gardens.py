@@ -146,6 +146,11 @@ def _create_garden(garden_input: GardenInput) -> Garden | JSONResponse:
                         )
                     )
 
+        # Both clients open the newly created garden, even if another one was active.
+        conn.execute(
+            "UPDATE settings SET current_garden_id = %s WHERE id = 1", (garden_id,)
+        )
+
     return _row_to_garden(garden_row)
 
 

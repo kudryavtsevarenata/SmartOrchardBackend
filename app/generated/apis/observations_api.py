@@ -22,7 +22,7 @@ from fastapi import (  # noqa: F401
     status,
 )
 
-from pydantic import Field, StrictStr, ValidationError
+from pydantic import AwareDatetime, Field, StrictStr, ValidationError
 from typing import List, Optional, Tuple, Union
 from typing_extensions import Annotated
 from uuid import UUID
@@ -66,6 +66,7 @@ async def list_observations(
     responses={
         201: {"model": Observation, "description": "Запись создана"},
         404: {"model": Error, "description": "NOT_FOUND - ресурс не найден."},
+        409: {"model": Error, "description": "Идентификатор занят другим осмотром."},
         422: {"model": Error, "description": "VALIDATION_ERROR - ошибка валидации."},
         500: {"model": Error, "description": "Внутренняя ошибка сервера."},
     },
@@ -83,8 +84,11 @@ async def create_observation(
     sample_photo: Optional[bool] = Form(None, description="", alias="sample_photo"),
     photo: Optional[UploadFile] = File(None, description="JPEG или PNG, до 10 МБ.", alias="photo"),
     original_ai: Optional[str] = Form(None, description="", alias="original_ai"),
+    previous_status: Optional[TreeStatus] = Form(None, description="Состояние на устройстве перед осмотром."),
+    observation_id: Optional[UUID] = Form(None, description="Постоянный идентификатор осмотра на устройстве."),
+    created_at: Optional[AwareDatetime] = Form(None, description="Момент осмотра с часовым поясом."),
 ) -> Observation:
-    """Обновляет состояние дерева. Для ручного осмотра нужны комментарий, фото или изменение статуса. При использовании ИИ заполните диагноз и рекомендации. Исходный ответ модели можно сохранить в original_ai."""
+    """Состояние дерева определяет последний по времени осмотр. Повтор с тем же идентификатором и данными возвращает существующую запись. Для ручного осмотра нужны комментарий, фото или изменение статуса. При использовании ИИ заполните диагноз и рекомендации. Исходный ответ модели можно сохранить в original_ai."""
     if not BaseObservationsApi.subclasses:
         raise HTTPException(status_code=500, detail="Not implemented")
     parsed_original_ai: Optional[AiResult] = None
@@ -93,7 +97,7 @@ async def create_observation(
             parsed_original_ai = AiResult.model_validate_json(original_ai)
         except ValidationError as exc:
             raise HTTPException(status_code=422, detail=f"Некорректный JSON в original_ai: {exc.errors()[0]['msg']}")
-    return await BaseObservationsApi.subclasses[0]().create_observation(garden_id, tree_id, status, comment, diagnosis, recommendations, sample_photo, photo, parsed_original_ai)
+    return await BaseObservationsApi.subclasses[0]().create_observation(garden_id, tree_id, status, comment, diagnosis, recommendations, sample_photo, photo, parsed_original_ai, observation_id, created_at, previous_status)
 
 
 @router.get(

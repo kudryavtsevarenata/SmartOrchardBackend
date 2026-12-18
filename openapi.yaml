@@ -5,6 +5,34 @@ info:
 servers:
 - url: /v1
 paths:
+  /sync:
+    get:
+      tags: [sync]
+      operationId: readSnapshot
+      summary: Получить текущую версию данных и снимок всех садов при изменении версии
+      parameters:
+      - name: since
+        in: query
+        description: Последняя версия, применённая клиентом
+        schema:
+          $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: При совпадении версий поле data равно null
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [revision, data]
+                properties:
+                  revision:
+                    $ref: '#/components/schemas/UUID'
+                  data:
+                    oneOf:
+                    - $ref: '#/components/schemas/SyncSnapshot'
+                    - type: 'null'
+        '500':
+          $ref: '#/components/responses/Error500'
   /crops:
     get:
       tags:
@@ -330,7 +358,7 @@ paths:
       - observations
       operationId: createObservation
       summary: Создать осмотр
-      description: Обновляет состояние дерева. Для ручного осмотра нужны комментарий, фото или изменение статуса.
+      description: Последний по времени осмотр определяет состояние дерева. Повтор с тем же observation_id и данными возвращает существующую запись. Для ручного осмотра нужны комментарий, фото или изменение статуса.
         При использовании ИИ заполните диагноз и рекомендации. Исходный ответ модели можно сохранить в original_ai.
       requestBody:
         required: true
@@ -352,6 +380,12 @@ paths:
                 $ref: '#/components/schemas/Observation'
         '404':
           $ref: '#/components/responses/Error404'
+        '409':
+          description: Идентификатор уже занят другим осмотром
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '422':
           $ref: '#/components/responses/Error422'
         '500':
@@ -968,6 +1002,46 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    SyncSnapshot:
+      type: object
+      required: [crops, gardens, trees_by_garden, zones, schedules, expenses, observations, notes, settings]
+      properties:
+        crops:
+          type: array
+          items: { $ref: '#/components/schemas/Crop' }
+        gardens:
+          type: array
+          items: { $ref: '#/components/schemas/Garden' }
+        trees_by_garden:
+          type: object
+          additionalProperties:
+            type: array
+            items: { $ref: '#/components/schemas/Tree' }
+        zones:
+          type: array
+          items: { $ref: '#/components/schemas/Zone' }
+        schedules:
+          type: array
+          items: { $ref: '#/components/schemas/Schedule' }
+        expenses:
+          type: array
+          items: { $ref: '#/components/schemas/Expense' }
+        observations:
+          type: array
+          items: { $ref: '#/components/schemas/Observation' }
+        notes:
+          type: array
+          items: { $ref: '#/components/schemas/TreeNote' }
+        settings:
+          type: object
+          required: [current_garden_id, printer]
+          properties:
+            current_garden_id:
+              oneOf:
+              - $ref: '#/components/schemas/UUID'
+              - type: 'null'
+            printer:
+              $ref: '#/components/schemas/Printer'
     UUID:
       type: string
       format: uuid
@@ -1158,6 +1232,16 @@ components:
       required:
       - status
       properties:
+        previous_status:
+          $ref: '#/components/schemas/TreeStatus'
+          description: Состояние на устройстве перед осмотром. Учитывается при проверке изменения статуса.
+        observation_id:
+          $ref: '#/components/schemas/UUID'
+          description: Идентификатор осмотра на устройстве, неизменный при повторных попытках
+        created_at:
+          type: string
+          format: date-time
+          description: Время проведения осмотра с часовым поясом. По умолчанию используется время приёма.
         status:
           $ref: '#/components/schemas/TreeStatus'
         comment:

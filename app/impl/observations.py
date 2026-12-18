@@ -1,6 +1,8 @@
+import filecmp
 import os
 import re
 import uuid
+from datetime import datetime
 from pathlib import Path
 from uuid import UUID
 from typing import List, Optional
@@ -33,7 +35,7 @@ def db_list_observations(garden_id: UUID, tree_id: UUID) -> List[Observation]:
                    recommendations, sample_photo, photo_path, original_ai
             FROM observations 
             WHERE garden_id = %s AND tree_id = %s
-            ORDER BY created_at DESC
+            ORDER BY created_at DESC, id DESC
         """, (garden_id, tree_id)).fetchall()
 
 # Получить осмотр — GET /gardens/{garden_id}/trees/{tree_id}/observations/{observation_id}
@@ -81,33 +83,72 @@ def save_photo(photo: UploadFile) -> Path:
     return path
 
 
-# Создать осмотр — POST /gardens/{garden_id}/trees/{tree_id}/observations
-def db_create_observation(garden_id: UUID, tree_id: UUID, status: TreeStatus, 
-                          comment: str, diagnosis: str, recommendations: str, 
-                          sample_photo: bool, photo_path: Optional[str], original_ai: Optional[AiResult]) -> Observation:
-    with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
+def same_photo(existing: str | None, uploaded: str | None) -> bool:
+    if not existing or not uploaded:
+        return existing == uploaded
+    old = PHOTO_KEY.fullmatch(existing)
+    new = PHOTO_KEY.fullmatch(uploaded)
+    if not old or not new:
+        return False
+    path = Path(UPLOAD_DIR) / old[1]
+    return path.is_file() and filecmp.cmp(path, Path(UPLOAD_DIR) / new[1], shallow=False)
 
-        tree_row = conn.execute("SELECT status FROM trees WHERE id = %s AND garden_id = %s", (tree_id, garden_id)).fetchone()
-        if not tree_row:
+
+def db_create_observation(
+    garden_id: UUID, tree_id: UUID, status: TreeStatus,
+    comment: str, diagnosis: str, recommendations: str,
+    sample_photo: bool, photo_path: Optional[str], original_ai: Optional[AiResult],
+    observation_id: UUID | None = None, created_at: datetime | None = None,
+    previous_status: TreeStatus | None = None,
+) -> Observation:
+    with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
+        # Serialize uploads for this tree, including simultaneous retries.
+        tree = conn.execute(
+            "SELECT status FROM trees WHERE id = %s AND garden_id = %s FOR UPDATE",
+            (tree_id, garden_id),
+        ).fetchone()
+        if not tree:
             raise HTTPException(status_code=404, detail="NOT_FOUND")
 
-        status_changed = tree_row[0] != status.value
-        if not any([comment.strip(), photo_path, diagnosis.strip(), sample_photo, status_changed]):
-            raise HTTPException(status_code=422, detail="Для осмотра нужны комментарий, фото, диагноз или изменение статуса дерева.")
-
-        conn.execute("UPDATE trees SET status = %s WHERE id = %s", (status.value, tree_id))
-
-        ai_json = Jsonb(original_ai.model_dump()) if original_ai else None
-        
         with conn.cursor(row_factory=class_row(Observation)) as cur:
-            obs = cur.execute("""
-                INSERT INTO observations (garden_id, tree_id, status, comment, diagnosis, recommendations, sample_photo, photo_path, original_ai)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-                RETURNING *
-            """, (garden_id, tree_id, status.value, comment, diagnosis, recommendations, sample_photo, photo_path, ai_json)).fetchone()
-        
-        conn.commit()
+            if observation_id is not None:
+                saved = cur.execute("SELECT * FROM observations WHERE id = %s", (observation_id,)).fetchone()
+                if saved:
+                    if (saved.garden_id == garden_id and saved.tree_id == tree_id
+                            and (created_at is None or saved.created_at == created_at)
+                            and saved.status == status and saved.comment == comment
+                            and saved.diagnosis == diagnosis and saved.recommendations == recommendations
+                            and saved.sample_photo == sample_photo and saved.original_ai == original_ai
+                            and same_photo(saved.photo_path, photo_path)):
+                        return saved
+                    raise HTTPException(409, "Этот идентификатор уже занят другим осмотром.")
+
+            # A second device may already have reported the same change while this one was offline.
+            baseline = previous_status.value if previous_status is not None else tree[0]
+            if not any([comment.strip(), photo_path, diagnosis.strip(), sample_photo, baseline != status.value]):
+                raise HTTPException(422, "Для осмотра нужны комментарий, фото, диагноз или изменение статуса дерева.")
+
+            ai_json = Jsonb(original_ai.model_dump()) if original_ai else None
+            try:
+                obs = cur.execute("""
+                    INSERT INTO observations (id, created_at, garden_id, tree_id, status, comment,
+                                              diagnosis, recommendations, sample_photo, photo_path, original_ai)
+                    VALUES (%s, COALESCE(%s, clock_timestamp()), %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    RETURNING *
+                """, (observation_id or uuid.uuid4(), created_at, garden_id, tree_id, status.value,
+                      comment, diagnosis, recommendations, sample_photo, photo_path, ai_json)).fetchone()
+            except psycopg.errors.UniqueViolation as exc:
+                raise HTTPException(409, "Этот идентификатор уже занят другим осмотром.") from exc
+
+        # An older offline inspection must not roll back the current tree status.
+        conn.execute("""
+            UPDATE trees SET status = (
+                SELECT status FROM observations WHERE tree_id = %s AND garden_id = %s
+                ORDER BY created_at DESC, id DESC LIMIT 1
+            ) WHERE id = %s
+        """, (tree_id, garden_id, tree_id))
         return obs
+
 
 # --- КЛАСС API ---
 
@@ -131,18 +172,23 @@ class ObservationsApi(BaseObservationsApi):
         self, garden_id: UUID, tree_id: UUID, status: TreeStatus, 
         comment: Optional[str], diagnosis: Optional[str], 
         recommendations: Optional[str], sample_photo: Optional[bool], 
-        photo: Optional[UploadFile], original_ai: Optional[AiResult]
+        photo: Optional[UploadFile], original_ai: Optional[AiResult],
+        observation_id: UUID | None = None, created_at: datetime | None = None,
+        previous_status: TreeStatus | None = None,
     ) -> Observation:
 
         path = await run_in_threadpool(save_photo, photo) if photo is not None else None
         photo_path = f"observations/{path.name}" if path else None
         try:
-            return await run_in_threadpool(
+            result = await run_in_threadpool(
                 db_create_observation, garden_id, tree_id, status,
                 comment or "", diagnosis or "", recommendations or "",
-                bool(sample_photo), photo_path, original_ai,
+                bool(sample_photo), photo_path, original_ai, observation_id, created_at, previous_status,
             )
         except Exception:
             if path is not None:
                 await run_in_threadpool(path.unlink, missing_ok=True)
             raise
+        if path is not None and result.photo_path != photo_path:
+            await run_in_threadpool(path.unlink, missing_ok=True)
+        return result

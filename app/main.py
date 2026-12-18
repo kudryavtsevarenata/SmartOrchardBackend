@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 
 from app.errors import register_exception_handlers
+from app.sync import router as SyncRouter
 from app.generated.apis.crops_api import router as CropsApiRouter
 from app.generated.apis.diagnosis_api import router as DiagnosisApiRouter
 from app.generated.apis.expenses_api import router as ExpensesApiRouter
@@ -28,3 +29,5 @@ app.include_router(SchedulesApiRouter, prefix="/v1")
 app.include_router(SettingsApiRouter, prefix="/v1")
 app.include_router(TreesApiRouter, prefix="/v1")
 app.include_router(ZonesApiRouter, prefix="/v1")
+
+app.include_router(SyncRouter, prefix="/v1")
